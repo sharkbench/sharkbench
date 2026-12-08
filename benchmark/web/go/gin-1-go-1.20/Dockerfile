@@ -9,4 +9,6 @@ RUN go build -o main .
 
 RUN chmod +x main
 
+ENV GOMAXPROCS=1
+
 CMD ["./main"]

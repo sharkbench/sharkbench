@@ -1,13 +1,13 @@
 use rama::{
     Layer, Service,
-    error::{BoxError, ErrorContext, ErrorExt, extra::OpaqueError},
+    error::{BoxError, ErrorExt, extra::OpaqueError},
+    graceful::WeakScope,
     http::{
         Body, BodyExtractExt, Request, Response, StatusCode,
         body::OptionalBody,
         client::EasyHttpWebClient,
         layer::{
-            decompression::DecompressionLayer, error_handling::ErrorHandlerLayer,
-            map_response_body::MapResponseBodyLayer,
+            error_handling::ErrorHandlerLayer, map_response_body::MapResponseBodyLayer,
             required_header::AddRequiredRequestHeadersLayer, timeout::TimeoutLayer,
         },
         server::HttpServer,
@@ -15,14 +15,13 @@ use rama::{
             client::HttpClientExt,
             web::{
                 Router,
-                extract::{Query, State as StateExtractor},
-                response::{IntoResponse, Json},
+                extract::{Query, State},
+                response::{Json, Result},
             },
         },
     },
     layer::MapErrLayer,
     net::address::SocketAddress,
-    rt::Executor,
     service::BoxService,
 };
 use serde::{Deserialize, Serialize};
@@ -52,10 +51,7 @@ async fn main() -> Result<(), BoxError> {
         )
         .try_init();
 
-    let client = new_client();
-    let state = State { client };
-
-    let app = Router::new_with_state(state)
+    let app = Router::new_with_state(new_client())
         .with_get("/api/v1/periodic-table/element", get_element)
         .with_get("/api/v1/periodic-table/shells", get_shells);
 
@@ -70,7 +66,7 @@ async fn main() -> Result<(), BoxError> {
     #[cfg(not(feature = "tracing"))]
     let http_service = Arc::new(ErrorHandlerLayer::new().into_layer(app));
 
-    HttpServer::auto(Executor::default())
+    HttpServer::new_http1(WeakScope::detached())
         .listen(addr, http_service)
         .await
 }
@@ -80,77 +76,53 @@ struct SymbolQuery {
     symbol: String,
 }
 
-#[derive(Debug, Clone)]
-struct State {
-    client: Client,
-}
-
 async fn get_element(
     Query(query): Query<SymbolQuery>,
-    StateExtractor(state): StateExtractor<State>,
-) -> Response {
-    match try_fetch_json_data(state, "http://127.0.0.1:5002/element.json").await {
-        Ok(json) => {
-            let json: HashMap<String, DataSourceElement> = json;
-            let entry: &DataSourceElement = json.get(&query.symbol).unwrap();
-            Json(ElementResponse {
-                name: entry.name.clone(),
-                number: entry.number,
-                group: entry.group,
-            })
-            .into_response()
-        }
-        Err(err) => map_internal_error(err).into_response(),
-    }
+    State(client): State<Client>,
+) -> Result<Json<Element>> {
+    fetch_symbol(&client, "http://127.0.0.1:5002/element.json", &query.symbol)
+        .await
+        .map(Json)
 }
 
 async fn get_shells(
     Query(query): Query<SymbolQuery>,
-    StateExtractor(state): StateExtractor<State>,
-) -> Response {
-    match try_fetch_json_data(state, "http://127.0.0.1:5002/shells.json").await {
-        Ok(json) => {
-            let json: HashMap<String, Vec<u8>> = json;
-            Json(ShellsResponse {
-                shells: json.get(&query.symbol).unwrap().clone(),
-            })
-            .into_response()
-        }
-        Err(err) => map_internal_error(err).into_response(),
-    }
+    State(client): State<Client>,
+) -> Result<Json<ShellsResponse>> {
+    let shells = fetch_symbol(&client, "http://127.0.0.1:5002/shells.json", &query.symbol).await?;
+    Ok(Json(ShellsResponse { shells }))
 }
 
-fn map_internal_error(err: OpaqueError) -> (StatusCode, String) {
-    #[cfg(feature = "tracing")]
-    tracing::error!(?err, "client fetch call failed (resp: status 500)");
-    (StatusCode::INTERNAL_SERVER_ERROR, err.to_string())
-}
-
-async fn try_fetch_json_data<T: serde::de::DeserializeOwned + Send + 'static>(
-    state: State,
+async fn fetch_symbol<T: serde::de::DeserializeOwned + Send + 'static>(
+    client: &Client,
     uri: &str,
-) -> Result<T, OpaqueError> {
-    state
-        .client
+    symbol: &str,
+) -> Result<T> {
+    let response = client
         .get(uri)
         .send()
         .await
-        .context("fetch json data")
-        .into_opaque_error()?
-        .try_into_json()
-        .await
-        .context("parse json data")
-        .into_opaque_error()
+        .map_err(internal_error)?
+        .error_for_status()
+        .map_err(internal_error)?;
+    let mut data: HashMap<String, T> = response.try_into_json().await.map_err(internal_error)?;
+    data.remove(symbol)
+        .ok_or_else(|| StatusCode::NOT_FOUND.into())
+}
+
+fn internal_error(_err: impl std::fmt::Debug) -> StatusCode {
+    #[cfg(feature = "tracing")]
+    tracing::error!(err = ?_err, "data source request failed");
+    StatusCode::INTERNAL_SERVER_ERROR
 }
 
 fn new_client() -> Client {
-    let http_client = EasyHttpWebClient::connector_builder()
-        .with_default_transport_connector()
+    let http_client = EasyHttpWebClient::connector_builder(WeakScope::detached())
+        .with_default_tcp_connector()
         .with_default_dns_connector()
-        .without_tls_proxy_support()
-        .with_proxy_support()
+        .without_proxy_support()
         .without_tls_support()
-        .with_default_http_connector(Executor::default())
+        .with_default_http_connector()
         .with_default_connection_pool()
         .build_client();
 
@@ -160,15 +132,14 @@ fn new_client() -> Client {
             TimeoutLayer::new(Duration::from_secs(10)),
             AddRequiredRequestHeadersLayer::new(),
             MapResponseBodyLayer::new(Body::new),
-            DecompressionLayer::new(),
         )
             .into_layer(http_client)
             .boxed(),
     )
 }
 
-#[derive(Serialize)]
-struct ElementResponse {
+#[derive(Deserialize, Serialize)]
+struct Element {
     name: String,
     number: u8,
     group: u8,
@@ -177,11 +148,4 @@ struct ElementResponse {
 #[derive(Serialize)]
 struct ShellsResponse {
     shells: Vec<u8>,
-}
-
-#[derive(Deserialize, Debug)]
-struct DataSourceElement {
-    name: String,
-    number: u8,
-    group: u8,
 }

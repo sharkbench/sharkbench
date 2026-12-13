@@ -1,15 +1,10 @@
 use rama::{
-    Layer, Service,
-    error::{BoxError, ErrorExt, extra::OpaqueError},
+    error::BoxError,
     graceful::WeakScope,
     http::{
-        Body, BodyExtractExt, Request, Response, StatusCode,
-        body::OptionalBody,
-        client::EasyHttpWebClient,
-        layer::{
-            error_handling::ErrorHandlerLayer, map_response_body::MapResponseBodyLayer,
-            required_header::AddRequiredRequestHeadersLayer, timeout::TimeoutLayer,
-        },
+        BodyExtractExt, StatusCode,
+        client::DefaultHttpWebClient,
+        layer::{error_handling::ErrorHandler, required_header::AddRequiredRequestHeaders},
         server::HttpServer,
         service::{
             client::HttpClientExt,
@@ -20,16 +15,15 @@ use rama::{
             },
         },
     },
-    layer::MapErrLayer,
     net::address::SocketAddress,
-    service::BoxService,
+    utils::{collections::smallvec::SmallVec, str::smol_str::SmolStr},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 #[cfg(feature = "tracing")]
 use ::{
-    rama::http::layer::trace::TraceLayer,
+    rama::http::layer::trace::Trace,
     rama::telemetry::tracing::{
         self,
         level_filters::LevelFilter,
@@ -37,7 +31,7 @@ use ::{
     },
 };
 
-type Client = Arc<BoxService<Request, Response<OptionalBody<Body>>, OpaqueError>>;
+type Client = AddRequiredRequestHeaders<DefaultHttpWebClient>;
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
@@ -51,29 +45,25 @@ async fn main() -> Result<(), BoxError> {
         )
         .try_init();
 
-    let app = Router::new_with_state(new_client())
+    let client = AddRequiredRequestHeaders::new(DefaultHttpWebClient::default());
+    let app = Router::new_with_state(client)
         .with_get("/api/v1/periodic-table/element", get_element)
         .with_get("/api/v1/periodic-table/shells", get_shells);
 
     let addr = SocketAddress::default_ipv4(5001);
 
+    let app = ErrorHandler::new(app);
     #[cfg(feature = "tracing")]
-    let http_service = {
-        tracing::info!("run benchmark rama server @ {addr}");
-        Arc::new((TraceLayer::new_for_http(), ErrorHandlerLayer::new()).into_layer(app))
-    };
-
-    #[cfg(not(feature = "tracing"))]
-    let http_service = Arc::new(ErrorHandlerLayer::new().into_layer(app));
+    let app = Trace::new_for_http(app);
 
     HttpServer::new_http1(WeakScope::detached())
-        .listen(addr, http_service)
+        .listen(addr, Arc::new(app))
         .await
 }
 
 #[derive(Deserialize)]
 struct SymbolQuery {
-    symbol: String,
+    symbol: SmolStr,
 }
 
 async fn get_element(
@@ -100,12 +90,12 @@ async fn fetch_symbol<T: serde::de::DeserializeOwned + Send + 'static>(
 ) -> Result<T> {
     let response = client
         .get(uri)
-        .send()
+        .send_with_timeout(Duration::from_secs(10))
         .await
         .map_err(internal_error)?
         .error_for_status()
         .map_err(internal_error)?;
-    let mut data: HashMap<String, T> = response.try_into_json().await.map_err(internal_error)?;
+    let mut data: HashMap<SmolStr, T> = response.try_into_json().await.map_err(internal_error)?;
     data.remove(symbol)
         .ok_or_else(|| StatusCode::NOT_FOUND.into())
 }
@@ -116,36 +106,14 @@ fn internal_error(_err: impl std::fmt::Debug) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-fn new_client() -> Client {
-    let http_client = EasyHttpWebClient::connector_builder(WeakScope::detached())
-        .with_default_tcp_connector()
-        .with_default_dns_connector()
-        .without_proxy_support()
-        .without_tls_support()
-        .with_default_http_connector()
-        .with_default_connection_pool()
-        .build_client();
-
-    Arc::new(
-        (
-            MapErrLayer::new(ErrorExt::into_opaque_error),
-            TimeoutLayer::new(Duration::from_secs(10)),
-            AddRequiredRequestHeadersLayer::new(),
-            MapResponseBodyLayer::new(Body::new),
-        )
-            .into_layer(http_client)
-            .boxed(),
-    )
-}
-
 #[derive(Deserialize, Serialize)]
 struct Element {
-    name: String,
+    name: SmolStr,
     number: u8,
     group: u8,
 }
 
 #[derive(Serialize)]
 struct ShellsResponse {
-    shells: Vec<u8>,
+    shells: SmallVec<[u8; 8]>,
 }

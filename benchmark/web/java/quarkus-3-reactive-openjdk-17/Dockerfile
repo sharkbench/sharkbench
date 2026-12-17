@@ -4,10 +4,8 @@ FROM registry.access.redhat.com/ubi8/openjdk-${JAVA_VERSION} AS build
 
 WORKDIR /app
 
-# Handle pom.xml separately to benefit from cached layers
+# Single step: dependency:go-offline cannot resolve the os-detected classifier of Netty's native transport POMs
 COPY pom.xml .
-RUN mvn dependency:go-offline -B
-
 COPY src ./src
 RUN mvn package -DskipTests
 
@@ -18,6 +16,8 @@ COPY --from=build /app/target/quarkus-app/*.jar /deployments/
 COPY --from=build /app/target/quarkus-app/app/ /deployments/app/
 COPY --from=build /app/target/quarkus-app/quarkus/ /deployments/quarkus/
 
+# Serial GC on 1 CPU
+ENV GC_CONTAINER_OPTIONS="-XX:+UseSerialGC"
 ENV JAVA_OPTS_APPEND="-Dquarkus.http.host=0.0.0.0 -Djava.util.logging.manager=org.jboss.logmanager.LogManager"
 ENV JAVA_APP_JAR="/deployments/quarkus-run.jar"
 

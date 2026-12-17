@@ -6,4 +6,4 @@ framework: Rama
 framework_website: https://github.com/plabayo/rama
 framework_flavor: Default
 framework_version:
-  - "0.4.0"
+  - "0.5.0"

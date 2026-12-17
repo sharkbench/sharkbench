@@ -1,8 +1,5 @@
 FROM rust:1.98.1 AS builder
 
-RUN apt-get update && \
-    apt-get install --no-install-recommends -y clang
-
 WORKDIR /app
 COPY Cargo.* ./
 COPY src ./src

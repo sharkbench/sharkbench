@@ -2,8 +2,9 @@
   "authors": ["Sergei Giniatulin"],
   "copyright": "Copyright © 2026, Sergei Giniatulin",
   "dependencies": {
-    "vibe-http": "~>1.5.1",
-    "vibe-stream:tls": "~>1.4.1"
+    "djson": "~>0.9.3",
+    "vibe-http": "~>1.6.3",
+    "vibe-stream:tls": "~>1.5.1"
   },
   "subConfigurations": {
     "vibe-stream:tls": "notls"

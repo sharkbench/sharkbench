@@ -2,9 +2,9 @@
   "authors": ["Sergei Giniatulin", "Andrea Fontana"],
   "copyright": "Copyright © 2025, Sergei Giniatulin",
   "dependencies": {
-    "djson": "~>0.9.3",
-    "requests": "~>2.2.0",
-    "serverino": "~>0.8.3"
+    "djson": "~>0.9.6",
+    "requests": "~>2.3.0",
+    "serverino": "~>0.8.8"
   },
   "description": "Serverino - server, Requests - client, djson - json",
   "license": "MIT",

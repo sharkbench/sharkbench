@@ -266,3 +266,12 @@ Response:
 ```
 
 Both routes are called randomly. The application should be able to handle both routes concurrently.
+
+### ➤ Full JSON parsing
+
+The data source document must be fully parsed on every request, for example into a map or a JSON tree.
+Scanning the raw text for the requested entry or skipping the other entries without parsing them is not allowed.
+
+The harness checks this after the last run.
+It lets the data source serve documents with a syntax error before or after the requested entry.
+The benchmark fails if the application still returns the correct response.

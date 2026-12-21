@@ -54,7 +54,8 @@ fn format_additional_data(
     )
 }
 
-pub fn run_benchmark<F>(
+/// `on_finished` is called once after the last run while the container is still running.
+pub fn run_benchmark<F, G>(
     dir: &str,
     compose_file: &str,
     stats_reader: &mut crate::utils::docker_stats::DockerStatsReader,
@@ -63,9 +64,11 @@ pub fn run_benchmark<F>(
     rounds: usize,
     start_mode: StartMode,
     on_iteration: F,
+    on_finished: G,
 ) -> BenchmarkResult
 where
     F: Fn(Option<&mut AttachedContainer>) -> Result<IterationResult, Box<dyn std::error::Error>>,
+    G: FnOnce(),
 {
     for version_migrator in version_migrations {
         version_migrator.migrate();
@@ -138,6 +141,8 @@ where
 
             thread::sleep(COOLDOWN);
         }
+
+        on_finished();
     });
 
     // Calculate medians

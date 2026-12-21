@@ -91,6 +91,7 @@ pub fn benchmark_computation(
                 debugging_data: IndexMap::new(),
             })
         },
+        || {},
     );
 
     work_dir::remove_work_dir();

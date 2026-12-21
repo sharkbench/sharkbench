@@ -17,12 +17,9 @@ private string fetchEntry(string path, string symbol)
             creq.requestURL = path;
         },
         (scope cres) {
-            auto body = cres.bodyReader.readAllUTF8();
-            body.walkJSON!("$.*", (JValue v, const(PathItem)[] p) {
-                if (p[0].key != symbol) return WalkControl.next;
-                entry = v.toJSON();
-                return WalkControl.stop;
-            });
+            // Parses the whole document into a tree
+            auto json = parseJSONComplete(cres.bodyReader.readAllUTF8());
+            if (auto value = json.getPtr(symbol)) entry = value.toJSON();
         }
     );
     return entry;

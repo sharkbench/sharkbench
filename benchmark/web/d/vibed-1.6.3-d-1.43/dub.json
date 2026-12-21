@@ -2,7 +2,7 @@
   "authors": ["Sergei Giniatulin"],
   "copyright": "Copyright © 2026, Sergei Giniatulin",
   "dependencies": {
-    "djson": "~>0.9.3",
+    "djson": "~>0.9.6",
     "vibe-http": "~>1.6.3",
     "vibe-stream:tls": "~>1.5.1"
   },

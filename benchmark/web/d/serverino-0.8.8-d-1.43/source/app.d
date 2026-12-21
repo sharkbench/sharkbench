@@ -22,16 +22,11 @@ __gshared req client = req();
         .enableWorkerBacklog(8);
 }
 
-// Single pass over the document: stops as soon as the member named `symbol` has been read
+// Parses the whole document into a tree and returns the serialized member named `symbol`
 string findEntry(string json, string symbol) {
-    string entry;
-    json.walkJSON!("$.*", (JValue v, const(PathItem)[] path) {
-        if (path[0].key != symbol) return WalkControl.next;
-        entry = v.toJSON();
-        return WalkControl.stop;
-    });
+    auto entry = parseJSONComplete(json).getPtr(symbol);
     if (entry is null) throw new Exception("Unknown symbol: " ~ symbol);
-    return entry;
+    return entry.toJSON();
 }
 
 @endpoint

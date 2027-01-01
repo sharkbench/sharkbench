@@ -228,6 +228,21 @@ Ruby:
     syntax designed for programmer happiness and expressive code. Ruby is
     commonly used for building web applications through the Ruby on Rails
     framework, which follows the Model-View-Controller pattern.
+Rul:
+  paradigm:
+    - Imperative
+    - Procedural
+    - Concurrent
+  execution:
+    - Compiled
+  typing: Static
+  nullSafety: true
+  memoryManagement: OwnershipSystem
+  description: >
+    Rul is a statically verified, ahead-of-time compiled programming language
+    with capability-based sandboxing and compile-time region ownership typestate.
+    It compiles directly to native machine code without LLVM and produces small,
+    self-contained binaries for compute and systems workloads.
 Rust:
   paradigm:
     - Imperative

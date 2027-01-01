@@ -59,6 +59,10 @@ Echo: >
   building HTTP APIs and services with a small core. It provides fast routing,
   middleware support, request binding, validation hooks, and flexible response
   helpers while staying close to Go's standard net/http model.
+Enzy: >
+  Enzy is a native HTTP/1.1 web framework written in Rul. It uses a single-threaded
+  non-blocking event loop built on io_uring (with epoll fallback) and zero-allocation
+  region buffers for low-latency, low-memory web services.
 Express: >
   Express is a minimal and flexible Node.js web application framework that
   provides a robust set of features for web and mobile applications. It has

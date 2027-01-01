@@ -1,0 +1,877 @@
+# Sharkbench Web Framework Benchmark for Enzy (0.2.1) in Rul (1.3.4).
+#
+# Listens on 0.0.0.0:5001 and serves:
+#   GET /api/v1/periodic-table/element?symbol=<sym>
+#     -> fetches http://127.0.0.1:5002/element.json, fully parses the JSON document
+#        with Rul's stdlib/json_tape.rul, and responds with {"name":...,"number":...,"group":...}
+#   GET /api/v1/periodic-table/shells?symbol=<sym>
+#     -> fetches http://127.0.0.1:5002/shells.json, fully parses the JSON document
+#        with Rul's stdlib/json_tape.rul, and responds with {"shells":[...]}
+
+cap NET|CLOCK|DIVERGE
+default fg=1 pol=simd
+
+import region enzy.buf 0
+import region enzy.meta 1
+import region enzy.slots 2
+import region enzy.events 3
+import region json.src 4
+import region json.tape 5
+import region json.stack 6
+import region json.out 7
+import region httpc.tx 8
+import region httpc.rx 9
+import region httpc.body 10
+import region httpc.scratch 11
+import region httpc.meta 12
+
+import func enzy_wire::init 0
+import func enzy_wire::path_eq 1
+import func enzy_wire::query 2
+import func enzy_wire::begin 3
+import func enzy_wire::resp_header 4
+import func enzy_wire::w_raw 5
+import func enzy_wire::w_byte 6
+import func enzy_wire::w_str 7
+import func enzy_wire::w_i64 8
+import func enzy_wire::fail 9
+import func enzy_reactor::init 10
+import func enzy_reactor::listen 11
+import func enzy_reactor::next_event 12
+import func enzy_reactor::queue_response 13
+import func json::init 14
+import func json::parse 15
+import func json::node_kind 16
+import func json::node_size 17
+import func json::last_status 18
+import func json::obj_find_key 19
+import func json::arr_get 20
+import func json::read_i64 21
+import func json::unescape_str 22
+import func httpc::init 23
+import func httpc::req_begin 24
+import func httpc::req_finish 25
+import func httpc::resp_reset 26
+import func httpc::resp_parse 27
+import func httpc::resp_status 28
+import func httpc::resp_body_len 29
+import func httpc::resp_keep_alive 30
+
+export func app::main 38
+
+proof auto rule=region_decl target=0 lo=204472320 hi=204472320 witness=u8:plain
+proof auto rule=region_decl target=1 lo=65536 hi=65536 witness=i64:plain
+proof auto rule=region_decl target=2 lo=4096 hi=4096 witness=i64:plain
+proof auto rule=region_decl target=3 lo=1024 hi=1024 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=5 lo=0 hi=4194304 witness=i64:plain
+proof auto rule=region_decl target=6 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=10 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=11 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=12 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=13 lo=64 hi=64 witness=i64:plain
+proof auto rule=region_decl target=14 lo=64 hi=64 witness=u8:plain
+
+proof auto rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=5 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=6 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=7 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=8 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=9 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=10 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=11 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=12 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=13 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=14 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=15 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=16 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=17 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=18 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=19 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=22 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=23 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=24 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=25 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=28 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=29 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=30 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=31 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=33 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=35 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=36 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=37 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=38 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=0,1 pre=owned post=owned
+func_region_effect func=1 slots=0,1 pre=owned post=owned
+func_region_effect func=2 slots=0,1 pre=owned post=owned
+func_region_effect func=3 slots=0,1 pre=owned post=owned
+func_region_effect func=4 slots=0,1 pre=owned post=owned
+func_region_effect func=5 slots=0,1 pre=owned post=owned
+func_region_effect func=6 slots=0,1 pre=owned post=owned
+func_region_effect func=7 slots=0,1 pre=owned post=owned
+func_region_effect func=8 slots=0,1 pre=owned post=owned
+func_region_effect func=9 slots=0,1 pre=owned post=owned
+func_region_effect func=10 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=11 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=12 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=13 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=14 slots=4,5,6,7 pre=owned post=owned
+func_region_effect func=15 slots=4,5,6 pre=owned post=owned
+func_region_effect func=16 slots=5 pre=owned post=owned
+func_region_effect func=17 slots=5 pre=owned post=owned
+func_region_effect func=18 slots=5 pre=owned post=owned
+func_region_effect func=19 slots=4,5,7 pre=owned post=owned
+func_region_effect func=20 slots=5 pre=owned post=owned
+func_region_effect func=21 slots=4,5 pre=owned post=owned
+func_region_effect func=22 slots=4,5,7 pre=owned post=owned
+func_region_effect func=23 slots=8,9,10,11,12 pre=owned post=owned
+func_region_effect func=24 slots=8,11,12 pre=owned post=owned
+func_region_effect func=25 slots=8,10,12 pre=owned post=owned
+func_region_effect func=26 slots=12 pre=owned post=owned
+func_region_effect func=27 slots=9,10,12 pre=owned post=owned
+func_region_effect func=28 slots=12 pre=owned post=owned
+func_region_effect func=29 slots=12 pre=owned post=owned
+func_region_effect func=30 slots=12 pre=owned post=owned
+proof auto rule=func_region_effect func=31 slot=none pre=owned post=owned
+func_region_effect func=32 slots=0,4,5,6,7,8,9,10,11,12,13,14 pre=owned post=owned
+func_region_effect func=33 slots=0,1,2,3 pre=owned post=owned
+func_region_effect func=34 slots=4,8,9,10,11,12,13,14 pre=owned post=owned
+func_region_effect func=35 slots=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14 pre=owned post=owned
+func_region_effect func=36 slots=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14 pre=owned post=owned
+func_region_effect func=37 slots=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14 pre=owned post=owned
+func_region_effect func=38 slots=0,1,2,3,4,5,6,7,8,9,10,11,12,13,14 pre=owned post=owned
+
+data seg 0 {
+  PATH_ELEM = "/api/v1/periodic-table/element"
+  PATH_SHELLS = "/api/v1/periodic-table/shells"
+  Q_SYMBOL = "symbol"
+  ALLOW = "Allow"
+  METHODS = "GET, HEAD"
+  J_NAME = "{\"name\":"
+  J_NUM = ",\"number\":"
+  J_GRP = ",\"group\":"
+  J_SHELLS = "{\"shells\":["
+  J_SHELLS_END = "]}"
+  K_NAME = "name"
+  K_NUMBER = "number"
+  K_GROUP = "group"
+  UP_HOST = "127.0.0.1:5002"
+  UP_ELEM = "/element.json"
+  UP_SHELLS = "/shells.json"
+  LAST = "."
+}
+
+# func 31: span(off, len)
+Func 31
+local %off = 0
+local %len = 1
+$f31_hi = Shl %off 32
+$f31_sp = BitOr $f31_hi %len
+Return $f31_sp
+End 0
+
+# func 32: init_static() - copy literals, pre-size buffers, prepare upstream sockaddr_in
+Func 32
+local %end = 0
+local %i = 1
+local %s = 2
+local %d = 3
+
+# 1. Copy data seg 0 into enzy.buf[0..]
+$f32_lo = ConstI64 LAST.off
+$f32_ll = ConstI64 LAST.len
+%end = Add $f32_lo $f32_ll
+%i = 0
+Block
+  Loop
+    $f32_lt = CmpLt %i %end
+    $f32_dn = MaskNot $f32_lt
+    BrIf $f32_dn 1
+    $f32_b = ConstDataLoad u8x1 0 %i
+    RegionStore u8x1 0 %i $f32_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# 2. Pre-size json_tape and http_client regions before init() so no per-request RegionGrow occurs
+RegionNew u8x1 4 65536
+RegionNew i64x1 5 65536
+RegionNew u8x1 7 4096
+RegionNew u8x1 8 4096
+RegionNew u8x1 9 65536
+RegionNew u8x1 10 65536
+RegionNew u8x1 11 4096
+_ = Call json::init()
+_ = Call httpc::init()
+
+# 3. Copy JSON lookup keys ("name" @ 256, "number" @ 272, "group" @ 288) into json.out
+%i = 0
+Block
+  Loop
+    $f32_lt2 = CmpLt %i K_NAME.len
+    $f32_dn2 = MaskNot $f32_lt2
+    BrIf $f32_dn2 1
+    %s = Add K_NAME.off %i
+    %d = Add 256 %i
+    $f32_b2 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 7 %d $f32_b2
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f32_lt3 = CmpLt %i K_NUMBER.len
+    $f32_dn3 = MaskNot $f32_lt3
+    BrIf $f32_dn3 1
+    %s = Add K_NUMBER.off %i
+    %d = Add 272 %i
+    $f32_b3 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 7 %d $f32_b3
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f32_lt4 = CmpLt %i K_GROUP.len
+    $f32_dn4 = MaskNot $f32_lt4
+    BrIf $f32_dn4 1
+    %s = Add K_GROUP.off %i
+    %d = Add 288 %i
+    $f32_b4 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 7 %d $f32_b4
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# 4. Copy upstream host/paths into httpc.scratch (host @ 0, /element.json @ 64, /shells.json @ 128)
+%i = 0
+Block
+  Loop
+    $f32_lt5 = CmpLt %i UP_HOST.len
+    $f32_dn5 = MaskNot $f32_lt5
+    BrIf $f32_dn5 1
+    %s = Add UP_HOST.off %i
+    $f32_b5 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 11 %i $f32_b5
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f32_lt6 = CmpLt %i UP_ELEM.len
+    $f32_dn6 = MaskNot $f32_lt6
+    BrIf $f32_dn6 1
+    %s = Add UP_ELEM.off %i
+    %d = Add 64 %i
+    $f32_b6 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 11 %d $f32_b6
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f32_lt7 = CmpLt %i UP_SHELLS.len
+    $f32_dn7 = MaskNot $f32_lt7
+    BrIf $f32_dn7 1
+    %s = Add UP_SHELLS.off %i
+    %d = Add 128 %i
+    $f32_b7 = ConstDataLoad u8x1 0 %s
+    RegionStore u8x1 11 %d $f32_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# 5. Prepare sockaddr_in for 127.0.0.1:5002 (5002 = 0x138A -> 19, 138) in slot 14[0..16]
+$f32_a0 = Cast u8x1 2
+$f32_a1 = Cast u8x1 0
+$f32_a2 = Cast u8x1 19
+$f32_a3 = Cast u8x1 138
+$f32_a4 = Cast u8x1 127
+$f32_a7 = Cast u8x1 1
+RegionStore u8x1 14 0 $f32_a0
+RegionStore u8x1 14 1 $f32_a1
+RegionStore u8x1 14 2 $f32_a2
+RegionStore u8x1 14 3 $f32_a3
+RegionStore u8x1 14 4 $f32_a4
+RegionStore u8x1 14 5 $f32_a1
+RegionStore u8x1 14 6 $f32_a1
+RegionStore u8x1 14 7 $f32_a7
+%i = 8
+Block
+  Loop
+    $f32_lt8 = CmpLt %i 16
+    $f32_dn8 = MaskNot $f32_lt8
+    BrIf $f32_dn8 1
+    RegionStore u8x1 14 %i $f32_a1
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# 6. Upstream socket initially closed (-1)
+RegionStore i64x1 13 0 -1
+Return 0
+End 0
+
+# func 33: refuse(ctx, status)
+Func 33
+local %ctx = 0
+local %status = 1
+_ = Call enzy_wire::fail(%ctx, %status)
+$f33_r = Call enzy_reactor::queue_response(%ctx)
+Return $f33_r
+End 0
+
+# func 34: fetch_upstream(kind) -> body_len in json.src[0..body_len], or -1 on error
+# kind=0 -> /element.json, kind=1 -> /shells.json
+Func 34
+local %kind = 0
+local %attempt = 1
+local %fd = 2
+local %wire_len = 3
+local %sent = 4
+local %rx_len = 5
+local %pr = 6
+local %ok = 7
+local %blen = 8
+local %i = 9
+local %path_sp = 10
+local %host_sp = 11
+
+%host_sp = Call 31(0, UP_HOST.len)
+$f34_k0 = CmpEq %kind 0
+If $f34_k0
+  %path_sp = Call 31(64, UP_ELEM.len)
+Else
+  %path_sp = Call 31(128, UP_SHELLS.len)
+End
+
+%attempt = 0
+Block
+  Loop
+    $f34_alt = CmpLt %attempt 2
+    $f34_adn = MaskNot $f34_alt
+    BrIf $f34_adn 1
+
+    # Ensure persistent keep-alive TCP connection to 127.0.0.1:5002
+    %fd = RegionLoad i64x1 13 0
+    $f34_nofd = CmpLt %fd 0
+    If $f34_nofd
+      $f34_af = ConstI64 2
+      $f34_st = ConstI64 1
+      $f34_fl = ConstI64 0
+      %fd = SysSocket i64x1 a=$f34_af b=$f34_st c=$f34_fl
+      $f34_sbad = CmpLt %fd 0
+      If $f34_sbad
+        Return -1
+      End
+      $f34_nd = ConstI64 2
+      $f34_one = ConstI64 1
+      _ = SysSetsockopt i64x1 a=%fd b=$f34_nd c=$f34_one
+      $f34_z0 = ConstI64 0
+      $f34_al = ConstI64 16
+      $f34_cr = SysConnect i64x1 a=%fd b=14 c=$f34_z0 d=$f34_al
+      $f34_cbad = CmpLt $f34_cr 0
+      If $f34_cbad
+        _ = SysClose i64x1 a=%fd b=0
+        Return -1
+      End
+      RegionStore i64x1 13 0 %fd
+    End
+
+    # Build HTTP/1.1 GET request with keep-alive
+    $f34_rb = Call httpc::req_begin(1, %path_sp, %host_sp)
+    $f34_rbb = CmpLt $f34_rb 0
+    If $f34_rbb
+      Return -1
+    End
+    %wire_len = Call httpc::req_finish(0, 0, 1)
+    $f34_wbb = CmpLt %wire_len 0
+    If $f34_wbb
+      Return -1
+    End
+
+    # Send full request
+    %sent = 0
+    %ok = 1
+    Block
+      Loop
+        $f34_slt = CmpLt %sent %wire_len
+        $f34_sdn = MaskNot $f34_slt
+        BrIf $f34_sdn 1
+        $f34_srem = Sub %wire_len %sent
+        $f34_nw = SysWrite i64x1 a=%fd b=8 c=%sent d=$f34_srem
+        $f34_wpos = CmpGt $f34_nw 0
+        $f34_werr = MaskNot $f34_wpos
+        If $f34_werr
+          %ok = 0
+          Br 2
+        End
+        %sent = Add %sent $f34_nw
+        Br 0
+      End
+    End
+
+    $f34_send_ok = CmpEq %ok 1
+    If $f34_send_ok
+      _ = Call httpc::resp_reset()
+      %rx_len = 0
+      %pr = 0
+      Block
+        Loop
+          $f34_cap = Sub 65536 %rx_len
+          $f34_hascap = CmpGt $f34_cap 0
+          $f34_nocap = MaskNot $f34_hascap
+          If $f34_nocap
+            %ok = 0
+            Br 2
+          End
+          $f34_nr = SysRead i64x1 a=%fd b=9 c=%rx_len d=$f34_cap
+          $f34_rpos = CmpGt $f34_nr 0
+          $f34_rerr = MaskNot $f34_rpos
+          If $f34_rerr
+            %ok = 0
+            Br 2
+          End
+          %rx_len = Add %rx_len $f34_nr
+          %pr = Call httpc::resp_parse(%rx_len, 0)
+          $f34_ppos = CmpGt %pr 0
+          If $f34_ppos
+            Br 2
+          End
+          $f34_pneg = CmpLt %pr 0
+          If $f34_pneg
+            %ok = 0
+            Br 2
+          End
+          Br 0
+        End
+      End
+    End
+
+    $f34_done_ok = CmpEq %ok 1
+    If $f34_done_ok
+      $f34_ka = Call httpc::resp_keep_alive()
+      $f34_noka = CmpEq $f34_ka 0
+      If $f34_noka
+        _ = SysClose i64x1 a=%fd b=0
+        RegionStore i64x1 13 0 -1
+      End
+      $f34_st2 = Call httpc::resp_status()
+      $f34_is200 = CmpEq $f34_st2 200
+      $f34_not200 = MaskNot $f34_is200
+      If $f34_not200
+        Return -1
+      End
+      %blen = Call httpc::resp_body_len()
+      $f34_bl_lo = CmpLt %blen 1
+      $f34_bl_hi = CmpGt %blen 65536
+      $f34_bl_bad = MaskOr $f34_bl_lo $f34_bl_hi
+      If $f34_bl_bad
+        Return -1
+      End
+      # Copy decoded body into json.src[0..blen]
+      %i = 0
+      Block
+        Loop
+          $f34_clt = CmpLt %i %blen
+          $f34_cdn = MaskNot $f34_clt
+          BrIf $f34_cdn 1
+          $f34_cb = RegionLoad u8x1 10 %i
+          RegionStore u8x1 4 %i $f34_cb
+          %i = Add %i 1
+          Br 0
+        End
+      End
+      Return %blen
+    End
+
+    # Failed on existing socket: close and retry once
+    _ = SysClose i64x1 a=%fd b=0
+    RegionStore i64x1 13 0 -1
+    %attempt = Add %attempt 1
+    Br 0
+  End
+End
+Return -1
+End 0
+
+# func 35: handle_element(ctx, sym_len) - symbol is already in json.out[0..sym_len]
+Func 35
+local %ctx = 0
+local %sym_len = 1
+local %blen = 2
+local %ncnt = 3
+local %entry = 4
+local %name_idx = 5
+local %num_idx = 6
+local %grp_idx = 7
+local %name_len = 8
+local %num_val = 9
+local %grp_val = 10
+local %i = 11
+
+%blen = Call 34(0)
+$f35_fb = CmpLt %blen 1
+If $f35_fb
+  $f35_e0 = Call 33(%ctx, 500)
+  Return $f35_e0
+End
+
+# Fully parse the entire JSON document
+%ncnt = Call json::parse(%blen)
+$f35_pb = CmpLt %ncnt 1
+If $f35_pb
+  $f35_e1 = Call 33(%ctx, 500)
+  Return $f35_e1
+End
+
+$f35_rk = Call json::node_kind(0)
+$f35_rok = CmpEq $f35_rk 7
+$f35_rbad = MaskNot $f35_rok
+If $f35_rbad
+  $f35_e2 = Call 33(%ctx, 500)
+  Return $f35_e2
+End
+
+%entry = Call json::obj_find_key(0, 0, %sym_len)
+$f35_miss = CmpLt %entry 0
+If $f35_miss
+  $f35_e3 = Call 33(%ctx, 404)
+  Return $f35_e3
+End
+
+$f35_ek = Call json::node_kind(%entry)
+$f35_eok = CmpEq $f35_ek 7
+$f35_ebad = MaskNot $f35_eok
+If $f35_ebad
+  $f35_e4 = Call 33(%ctx, 500)
+  Return $f35_e4
+End
+
+# Extract "name" (string), "number" (i64), "group" (i64)
+%name_idx = Call json::obj_find_key(%entry, 256, K_NAME.len)
+$f35_nk = Call json::node_kind(%name_idx)
+$f35_nok = CmpEq $f35_nk 5
+$f35_nbad = MaskNot $f35_nok
+If $f35_nbad
+  $f35_e5 = Call 33(%ctx, 500)
+  Return $f35_e5
+End
+%name_len = Call json::unescape_str(%name_idx, 512)
+$f35_nlb = CmpLt %name_len 0
+$f35_nlh = CmpGt %name_len 2048
+$f35_nlx = MaskOr $f35_nlb $f35_nlh
+If $f35_nlx
+  $f35_e6 = Call 33(%ctx, 500)
+  Return $f35_e6
+End
+
+%num_idx = Call json::obj_find_key(%entry, 272, K_NUMBER.len)
+$f35_uk = Call json::node_kind(%num_idx)
+$f35_uok = CmpEq $f35_uk 4
+$f35_ubad = MaskNot $f35_uok
+If $f35_ubad
+  $f35_e7 = Call 33(%ctx, 500)
+  Return $f35_e7
+End
+%num_val = Call json::read_i64(%num_idx)
+$f35_ust = Call json::last_status()
+$f35_usok = CmpEq $f35_ust 0
+$f35_usbad = MaskNot $f35_usok
+If $f35_usbad
+  $f35_e8 = Call 33(%ctx, 500)
+  Return $f35_e8
+End
+
+%grp_idx = Call json::obj_find_key(%entry, 288, K_GROUP.len)
+$f35_gk = Call json::node_kind(%grp_idx)
+$f35_gok = CmpEq $f35_gk 4
+$f35_gbad = MaskNot $f35_gok
+If $f35_gbad
+  $f35_e9 = Call 33(%ctx, 500)
+  Return $f35_e9
+End
+%grp_val = Call json::read_i64(%grp_idx)
+$f35_gst = Call json::last_status()
+$f35_gsok = CmpEq $f35_gst 0
+$f35_gsbad = MaskNot $f35_gsok
+If $f35_gsbad
+  $f35_e10 = Call 33(%ctx, 500)
+  Return $f35_e10
+End
+
+# Copy unescaped name to enzy.buf[4096..]
+%i = 0
+Block
+  Loop
+    $f35_lt = CmpLt %i %name_len
+    $f35_dn = MaskNot $f35_lt
+    BrIf $f35_dn 1
+    $f35_si = Add 512 %i
+    $f35_di = Add 4096 %i
+    $f35_nb = RegionLoad u8x1 7 $f35_si
+    RegionStore u8x1 0 $f35_di $f35_nb
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# Serialize JSON response: {"name":"...","number":N,"group":G}
+_ = Call enzy_wire::begin(%ctx, 200, 1)
+$f35_s1 = Call 31(J_NAME.off, J_NAME.len)
+_ = Call enzy_wire::w_raw(%ctx, $f35_s1)
+$f35_sn = Call 31(4096, %name_len)
+_ = Call enzy_wire::w_str(%ctx, $f35_sn)
+$f35_s2 = Call 31(J_NUM.off, J_NUM.len)
+_ = Call enzy_wire::w_raw(%ctx, $f35_s2)
+_ = Call enzy_wire::w_i64(%ctx, %num_val)
+$f35_s3 = Call 31(J_GRP.off, J_GRP.len)
+_ = Call enzy_wire::w_raw(%ctx, $f35_s3)
+_ = Call enzy_wire::w_i64(%ctx, %grp_val)
+_ = Call enzy_wire::w_byte(%ctx, 125)
+$f35_q = Call enzy_reactor::queue_response(%ctx)
+Return $f35_q
+End 0
+
+# func 36: handle_shells(ctx, sym_len) - symbol is already in json.out[0..sym_len]
+Func 36
+local %ctx = 0
+local %sym_len = 1
+local %blen = 2
+local %ncnt = 3
+local %entry = 4
+local %cnt = 5
+local %i = 6
+local %el = 7
+local %val = 8
+
+%blen = Call 34(1)
+$f36_fb = CmpLt %blen 1
+If $f36_fb
+  $f36_e0 = Call 33(%ctx, 500)
+  Return $f36_e0
+End
+
+# Fully parse the entire JSON document
+%ncnt = Call json::parse(%blen)
+$f36_pb = CmpLt %ncnt 1
+If $f36_pb
+  $f36_e1 = Call 33(%ctx, 500)
+  Return $f36_e1
+End
+
+$f36_rk = Call json::node_kind(0)
+$f36_rok = CmpEq $f36_rk 7
+$f36_rbad = MaskNot $f36_rok
+If $f36_rbad
+  $f36_e2 = Call 33(%ctx, 500)
+  Return $f36_e2
+End
+
+%entry = Call json::obj_find_key(0, 0, %sym_len)
+$f36_miss = CmpLt %entry 0
+If $f36_miss
+  $f36_e3 = Call 33(%ctx, 404)
+  Return $f36_e3
+End
+
+$f36_ek = Call json::node_kind(%entry)
+$f36_eok = CmpEq $f36_ek 6
+$f36_ebad = MaskNot $f36_eok
+If $f36_ebad
+  $f36_e4 = Call 33(%ctx, 500)
+  Return $f36_e4
+End
+
+%cnt = Call json::node_size(%entry)
+_ = Call enzy_wire::begin(%ctx, 200, 1)
+$f36_s1 = Call 31(J_SHELLS.off, J_SHELLS.len)
+_ = Call enzy_wire::w_raw(%ctx, $f36_s1)
+
+%i = 0
+Block
+  Loop
+    $f36_lt = CmpLt %i %cnt
+    $f36_dn = MaskNot $f36_lt
+    BrIf $f36_dn 1
+    $f36_gt0 = CmpGt %i 0
+    If $f36_gt0
+      _ = Call enzy_wire::w_byte(%ctx, 44)
+    End
+    %el = Call json::arr_get(%entry, %i)
+    $f36_ak = Call json::node_kind(%el)
+    $f36_aok = CmpEq $f36_ak 4
+    $f36_abad = MaskNot $f36_aok
+    If $f36_abad
+      $f36_e5 = Call 33(%ctx, 500)
+      Return $f36_e5
+    End
+    %val = Call json::read_i64(%el)
+    $f36_st = Call json::last_status()
+    $f36_sok = CmpEq $f36_st 0
+    $f36_sbad = MaskNot $f36_sok
+    If $f36_sbad
+      $f36_e6 = Call 33(%ctx, 500)
+      Return $f36_e6
+    End
+    _ = Call enzy_wire::w_i64(%ctx, %val)
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+$f36_s2 = Call 31(J_SHELLS_END.off, J_SHELLS_END.len)
+_ = Call enzy_wire::w_raw(%ctx, $f36_s2)
+$f36_q = Call enzy_reactor::queue_response(%ctx)
+Return $f36_q
+End 0
+
+# func 37: answer(ctx) - route one HTTP request
+Func 37
+local %ctx = 0
+local %method = 1
+local %route = 2
+local %sp = 3
+local %soff = 4
+local %slen = 5
+local %i = 6
+
+# Route check
+%route = 0
+$f37_p1 = Call 31(PATH_ELEM.off, PATH_ELEM.len)
+$f37_e1 = Call enzy_wire::path_eq(%ctx, $f37_p1)
+$f37_h1 = CmpEq $f37_e1 1
+If $f37_h1
+  %route = 1
+Else
+  $f37_p2 = Call 31(PATH_SHELLS.off, PATH_SHELLS.len)
+  $f37_e2 = Call enzy_wire::path_eq(%ctx, $f37_p2)
+  $f37_h2 = CmpEq $f37_e2 1
+  If $f37_h2
+    %route = 2
+  End
+End
+
+$f37_miss = CmpEq %route 0
+If $f37_miss
+  $f37_r0 = Call 33(%ctx, 404)
+  Return $f37_r0
+End
+
+# Method check: GET (1) or HEAD (2)
+%method = RegionLoad i64x1 1 %ctx
+$f37_ml = CmpLt %method 1
+$f37_mh = CmpGt %method 2
+$f37_mx = MaskOr $f37_ml $f37_mh
+If $f37_mx
+  _ = Call enzy_wire::fail(%ctx, 405)
+  $f37_as = Call 31(ALLOW.off, ALLOW.len)
+  $f37_vs = Call 31(METHODS.off, METHODS.len)
+  _ = Call enzy_wire::resp_header(%ctx, $f37_as, $f37_vs)
+  $f37_r1 = Call enzy_reactor::queue_response(%ctx)
+  Return $f37_r1
+End
+
+# Extract query parameter "symbol"
+$f37_qs = Call 31(Q_SYMBOL.off, Q_SYMBOL.len)
+%sp = Call enzy_wire::query(%ctx, $f37_qs)
+$f37_qbad = CmpLt %sp 0
+If $f37_qbad
+  $f37_r2 = Call 33(%ctx, 400)
+  Return $f37_r2
+End
+
+%soff = ShrU %sp 32
+%slen = BitAnd %sp 4294967295
+$f37_sl0 = CmpLt %slen 1
+$f37_sl1 = CmpGt %slen 128
+$f37_slx = MaskOr $f37_sl0 $f37_sl1
+If $f37_slx
+  $f37_r3 = Call 33(%ctx, 400)
+  Return $f37_r3
+End
+
+# Copy symbol to json.out[0..slen]
+%i = 0
+Block
+  Loop
+    $f37_lt = CmpLt %i %slen
+    $f37_dn = MaskNot $f37_lt
+    BrIf $f37_dn 1
+    $f37_src = Add %soff %i
+    $f37_b = RegionLoad u8x1 0 $f37_src
+    RegionStore u8x1 7 %i $f37_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+$f37_is1 = CmpEq %route 1
+If $f37_is1
+  $f37_r4 = Call 35(%ctx, %slen)
+  Return $f37_r4
+End
+$f37_r5 = Call 36(%ctx, %slen)
+Return $f37_r5
+End 0
+
+# func 38: app::main
+Func app::main
+local %rc = 0
+local %event = 1
+
+_ = Call enzy_wire::init()
+_ = Call enzy_reactor::init()
+_ = Call 32()
+
+# Listen on 0.0.0.0:5001
+%rc = Call enzy_reactor::listen(0, 5001)
+$f38_ok = CmpEq %rc 0
+$f38_bad = MaskNot $f38_ok
+If $f38_bad
+  Return 1
+End
+
+Block
+  Loop
+    %event = Call enzy_reactor::next_event()
+    $f38_rq = CmpGt %event 0
+    If $f38_rq
+      _ = Call 37(%event)
+    Else
+      $f38_fx = CmpLt %event -1
+      If $f38_fx
+        Return 2
+      End
+    End
+    Br 0
+  End
+End
+Return 0
+End 0

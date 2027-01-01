@@ -1,0 +1,507 @@
+# Sharkbench Computation Benchmark (Leibniz formula for Pi) in Rul.
+#
+# Line-based protocol over stdin/stdout:
+#   stdin:  <iterations>\n
+#   stdout: <pi>;<sum>;<custom>\n
+# Repeats until stdin reaches EOF.
+
+cap STDIO|DIVERGE
+default fg=1 pol=simd
+
+proof auto rule=region_decl target=0 lo=4096 hi=4096 witness=u8:plain
+proof auto rule=region_decl target=1 lo=256 hi=256 witness=u8:plain
+proof auto rule=region_decl target=2 lo=8 hi=8 witness=f64:plain
+
+proof auto rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=1 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=2 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=3 lo=3 hi=f64,i64,i64 witness=i64
+proof auto rule=func_sig target=4 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=5 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=6 lo=0 hi=0 witness=i64
+
+func_region_effect func=0 slots=2 pre=owned post=owned
+func_region_effect func=1 slots=1 pre=owned post=owned
+func_region_effect func=2 slots=1 pre=owned post=owned
+func_region_effect func=3 slots=1 pre=owned post=owned
+func_region_effect func=4 slots=1 pre=owned post=owned
+func_region_effect func=5 slots=0 pre=owned post=owned
+func_region_effect func=6 slots=0,1,2 pre=owned post=owned
+
+# func 0: calc_pi(iterations) -> stores [pi, sum, custom] in region 2[0..3]
+Func 0
+local %n = 0
+local %x = 1
+local %m3 = 2
+local %pi = 3
+local %denom = 4
+local %sum = 5
+local %alt = 6
+local %one = 7
+local %two = 8
+
+$f0_z = ConstF64 f64x1 const=0.0
+$f0_1 = ConstF64 f64x1 const=1.0
+$f0_2 = ConstF64 f64x1 const=2.0
+$f0_4 = ConstF64 f64x1 const=4.0
+LocalSet f64x1 3 $f0_z
+LocalSet f64x1 4 $f0_1
+LocalSet f64x1 5 $f0_z
+LocalSet f64x1 6 $f0_z
+LocalSet f64x1 7 $f0_1
+LocalSet f64x1 8 $f0_2
+
+%x = 0
+%m3 = 0
+Block
+  Loop
+    $f0_lt = CmpLt %x %n
+    $f0_done = MaskNot $f0_lt
+    BrIf $f0_done 1
+
+    $f0_l_one = LocalGet f64x1 7
+    $f0_l_den = LocalGet f64x1 4
+    $f0_term = Div f64x1 $f0_l_one $f0_l_den
+    $f0_l_pi = LocalGet f64x1 3
+    $f0_odd = BitAnd %x 1
+    $f0_is_even = CmpEq $f0_odd 0
+    If $f0_is_even
+      $f0_pi_a = Add f64x1 $f0_l_pi $f0_term
+      LocalSet f64x1 3 $f0_pi_a
+    Else
+      $f0_pi_s = Sub f64x1 $f0_l_pi $f0_term
+      LocalSet f64x1 3 $f0_pi_s
+    End
+
+    $f0_l_two = LocalGet f64x1 8
+    $f0_den2 = Add f64x1 $f0_l_den $f0_l_two
+    LocalSet f64x1 4 $f0_den2
+
+    $f0_pi_cur = LocalGet f64x1 3
+    $f0_l_sum = LocalGet f64x1 5
+    $f0_sum2 = Add f64x1 $f0_l_sum $f0_pi_cur
+    LocalSet f64x1 5 $f0_sum2
+
+    $f0_l_alt = LocalGet f64x1 6
+    $f0_m0 = CmpEq %m3 0
+    If $f0_m0
+      $f0_alt0 = Add f64x1 $f0_l_alt $f0_pi_cur
+      LocalSet f64x1 6 $f0_alt0
+      %m3 = 1
+    Else
+      $f0_m1 = CmpEq %m3 1
+      If $f0_m1
+        $f0_alt1 = Sub f64x1 $f0_l_alt $f0_pi_cur
+        LocalSet f64x1 6 $f0_alt1
+        %m3 = 2
+      Else
+        $f0_alt2 = Div f64x1 $f0_l_alt $f0_l_two
+        LocalSet f64x1 6 $f0_alt2
+        %m3 = 0
+      End
+    End
+
+    %x = Add %x 1
+    Br 0
+  End
+End
+
+$f0_pi_fin = LocalGet f64x1 3
+$f0_pi4 = Mul f64x1 $f0_pi_fin $f0_4
+$f0_sum_fin = LocalGet f64x1 5
+$f0_alt_fin = LocalGet f64x1 6
+RegionStore f64x1 2 0 $f0_pi4
+RegionStore f64x1 2 1 $f0_sum_fin
+RegionStore f64x1 2 2 $f0_alt_fin
+Return 0
+End 0
+
+# func 1: fmt_u64(val, pos) -> new_pos in region 1
+Func 1
+local %v = 0
+local %pos = 1
+local %start = 2
+local %end = 3
+local %lo = 4
+local %hi = 5
+
+$f1_z = CmpEq %v 0
+If $f1_z
+  $f1_c0 = Cast u8x1 48
+  RegionStore u8x1 1 %pos $f1_c0
+  $f1_p1 = Add %pos 1
+  Return $f1_p1
+End
+
+%start = %pos
+Block
+  Loop
+    $f1_gt = CmpGt %v 0
+    $f1_done = MaskNot $f1_gt
+    BrIf $f1_done 1
+    $f1_d = Rem %v 10
+    $f1_ch = Add $f1_d 48
+    $f1_b = Cast u8x1 $f1_ch
+    RegionStore u8x1 1 %pos $f1_b
+    %pos = Add %pos 1
+    %v = Div %v 10
+    Br 0
+  End
+End
+
+%lo = %start
+%hi = Sub %pos 1
+Block
+  Loop
+    $f1_lt = CmpLt %lo %hi
+    $f1_done2 = MaskNot $f1_lt
+    BrIf $f1_done2 1
+    $f1_bl = RegionLoad u8x1 1 %lo
+    $f1_bh = RegionLoad u8x1 1 %hi
+    RegionStore u8x1 1 %lo $f1_bh
+    RegionStore u8x1 1 %hi $f1_bl
+    %lo = Add %lo 1
+    %hi = Sub %hi 1
+    Br 0
+  End
+End
+Return %pos
+End 0
+
+# func 2: fmt_u64_padded(val, width, pos) -> new_pos in region 1 (zero-padded fixed width)
+Func 2
+local %v = 0
+local %w = 1
+local %pos = 2
+local %i = 3
+
+%i = Sub %w 1
+Block
+  Loop
+    $f2_ge = CmpLt %i 0
+    BrIf $f2_ge 1
+    $f2_d = Rem %v 10
+    $f2_ch = Add $f2_d 48
+    $f2_b = Cast u8x1 $f2_ch
+    $f2_idx = Add %pos %i
+    RegionStore u8x1 1 $f2_idx $f2_b
+    %v = Div %v 10
+    %i = Sub %i 1
+    Br 0
+  End
+End
+$f2_res = Add %pos %w
+Return $f2_res
+End 0
+
+# func 3: fmt_f64_fixed(val: f64, decimals: i64, pos: i64) -> new_pos in region 1
+# Uses exact single-rounding Fma split when decimals > 8 to avoid 2^52..2^53 ULP rounding.
+Func 3
+local %val = 0
+local %dec = 1
+local %pos = 2
+local %scale_i = 3
+local %i = 4
+local %int_part = 5
+local %frac_i = 6
+local %v_abs = 7
+local %scale_f = 8
+local %hi_i = 9
+local %lo_i = 10
+local %dec2 = 11
+local %hi_f = 12
+
+$f3_zero = ConstF64 f64x1 const=0.0
+$f3_half = ConstF64 f64x1 const=0.5
+$f3_e8 = ConstF64 f64x1 const=100000000.0
+$f3_v = LocalGet f64x1 0
+$f3_isneg = CmpLt $f3_v $f3_zero
+If $f3_isneg
+  $f3_minus = Cast u8x1 45
+  RegionStore u8x1 1 %pos $f3_minus
+  %pos = Add %pos 1
+  $f3_nv = Sub f64x1 $f3_zero $f3_v
+  LocalSet f64x1 7 $f3_nv
+Else
+  LocalSet f64x1 7 $f3_v
+End
+
+$f3_va = LocalGet f64x1 7
+$f3_fl = Floor f64x1 $f3_va
+%int_part = Cast i64x1 $f3_fl
+$f3_fr = Sub f64x1 $f3_va $f3_fl
+
+$f3_gt8 = CmpGt %dec 8
+If $f3_gt8
+  %dec2 = Sub %dec 8
+  %scale_i = 1
+  %i = 0
+  Block
+    Loop
+      $f3_lt1 = CmpLt %i %dec2
+      $f3_d1 = MaskNot $f3_lt1
+      BrIf $f3_d1 1
+      %scale_i = Mul %scale_i 10
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f3_p1 = Mul f64x1 $f3_fr $f3_e8
+  $f3_hf = Floor f64x1 $f3_p1
+  LocalSet f64x1 12 $f3_hf
+  %hi_i = Cast i64x1 $f3_hf
+  $f3_nhf = Sub f64x1 $f3_zero $f3_hf
+  $f3_rem = Fma f64x1 $f3_fr $f3_e8 $f3_nhf
+  $f3_sf2 = Cast f64x1 %scale_i
+  $f3_sc2 = Mul f64x1 $f3_rem $f3_sf2
+  $f3_rd2 = Add f64x1 $f3_sc2 $f3_half
+  $f3_fl3 = Floor f64x1 $f3_rd2
+  %lo_i = Cast i64x1 $f3_fl3
+
+  $f3_c2 = CmpLt %lo_i %scale_i
+  $f3_dc2 = MaskNot $f3_c2
+  If $f3_dc2
+    %hi_i = Add %hi_i 1
+    %lo_i = Sub %lo_i %scale_i
+  End
+  $f3_c1 = CmpLt %hi_i 100000000
+  $f3_dc1 = MaskNot $f3_c1
+  If $f3_dc1
+    %int_part = Add %int_part 1
+    %hi_i = Sub %hi_i 100000000
+  End
+
+  %pos = Call 1(%int_part, %pos)
+  $f3_dot1 = Cast u8x1 46
+  RegionStore u8x1 1 %pos $f3_dot1
+  %pos = Add %pos 1
+  %pos = Call 2(%hi_i, 8, %pos)
+  %pos = Call 2(%lo_i, %dec2, %pos)
+  Return %pos
+End
+
+%scale_i = 1
+%i = 0
+Block
+  Loop
+    $f3_lt = CmpLt %i %dec
+    $f3_done = MaskNot $f3_lt
+    BrIf $f3_done 1
+    %scale_i = Mul %scale_i 10
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+$f3_sf = Cast f64x1 %scale_i
+LocalSet f64x1 8 $f3_sf
+$f3_l_sf = LocalGet f64x1 8
+$f3_sc = Mul f64x1 $f3_fr $f3_l_sf
+$f3_rd = Add f64x1 $f3_sc $f3_half
+$f3_fl2 = Floor f64x1 $f3_rd
+%frac_i = Cast i64x1 $f3_fl2
+
+$f3_carry = CmpLt %frac_i %scale_i
+$f3_do_carry = MaskNot $f3_carry
+If $f3_do_carry
+  %int_part = Add %int_part 1
+  %frac_i = Sub %frac_i %scale_i
+End
+
+%pos = Call 1(%int_part, %pos)
+$f3_dot = Cast u8x1 46
+RegionStore u8x1 1 %pos $f3_dot
+%pos = Add %pos 1
+%pos = Call 2(%frac_i, %dec, %pos)
+Return %pos
+End 0
+
+# func 4: write_all(len) -> 0 on ok, -1 on error (writes region 1[0..len] to stdout fd=1)
+Func 4
+local %len = 0
+local %sent = 1
+
+%sent = 0
+Block
+  Loop
+    $f4_lt = CmpLt %sent %len
+    $f4_done = MaskNot $f4_lt
+    BrIf $f4_done 1
+    $f4_rem = Sub %len %sent
+    $f4_fd1 = ConstI64 1
+    $f4_w = SysWrite i64x1 a=$f4_fd1 b=1 c=%sent d=$f4_rem
+    $f4_err = CmpGt $f4_w 0
+    $f4_bad = MaskNot $f4_err
+    If $f4_bad
+      Return -1
+    End
+    %sent = Add %sent $f4_w
+    Br 0
+  End
+End
+Return 0
+End 0
+
+# func 5: parse_line(start, end) -> iterations > 0, or 0 if empty/invalid
+Func 5
+local %p = 0
+local %end = 1
+local %v = 2
+local %digits = 3
+
+# skip leading whitespace
+Block
+  Loop
+    $f5_lt = CmpLt %p %end
+    $f5_done = MaskNot $f5_lt
+    BrIf $f5_done 1
+    $f5_b = RegionLoad u8x1 0 %p
+    $f5_c = Cast $f5_b
+    $f5_ws = CmpGt $f5_c 32
+    BrIf $f5_ws 1
+    %p = Add %p 1
+    Br 0
+  End
+End
+
+%v = 0
+%digits = 0
+Block
+  Loop
+    $f5_lt2 = CmpLt %p %end
+    $f5_done2 = MaskNot $f5_lt2
+    BrIf $f5_done2 1
+    $f5_b2 = RegionLoad u8x1 0 %p
+    $f5_c2 = Cast $f5_b2
+    $f5_d = Sub $f5_c2 48
+    $f5_lo = CmpLt $f5_d 0
+    $f5_hi = CmpGt $f5_d 9
+    $f5_nd = MaskOr $f5_lo $f5_hi
+    BrIf $f5_nd 1
+    $f5_t = Mul %v 10
+    %v = Add $f5_t $f5_d
+    %digits = Add %digits 1
+    %p = Add %p 1
+    Br 0
+  End
+End
+
+$f5_has = CmpGt %digits 0
+If $f5_has
+  Return %v
+End
+Return 0
+End 0
+
+# func 6: main
+$entry = Func 6
+local %buf_len = 0
+local %scan = 1
+local %line_start = 2
+local %iters = 3
+local %out_pos = 4
+local %rem = 5
+local %i = 6
+
+%buf_len = 0
+Block
+  Loop
+    $f6_cap = Sub 4096 %buf_len
+    $f6_fd0 = ConstI64 0
+    $f6_nr = SysRead i64x1 a=$f6_fd0 b=0 c=%buf_len d=$f6_cap
+    $f6_eof = CmpGt $f6_nr 0
+    $f6_done = MaskNot $f6_eof
+    If $f6_done
+      # Process any trailing line without newline
+      $f6_has_rem = CmpGt %buf_len 0
+      If $f6_has_rem
+        %iters = Call 5(0, %buf_len)
+        $f6_ok = CmpGt %iters 0
+        If $f6_ok
+          _ = Call 0(%iters)
+          $f6_v0 = RegionLoad f64x1 2 0
+          $f6_v1 = RegionLoad f64x1 2 1
+          $f6_v2 = RegionLoad f64x1 2 2
+          %out_pos = Call 3($f6_v0, 16, 0)
+          $f6_sc1 = Cast u8x1 59
+          RegionStore u8x1 1 %out_pos $f6_sc1
+          %out_pos = Add %out_pos 1
+          %out_pos = Call 3($f6_v1, 7, %out_pos)
+          RegionStore u8x1 1 %out_pos $f6_sc1
+          %out_pos = Add %out_pos 1
+          %out_pos = Call 3($f6_v2, 16, %out_pos)
+          $f6_nl1 = Cast u8x1 10
+          RegionStore u8x1 1 %out_pos $f6_nl1
+          %out_pos = Add %out_pos 1
+          _ = Call 4(%out_pos)
+        End
+      End
+      Br 2
+    End
+
+    %buf_len = Add %buf_len $f6_nr
+    %line_start = 0
+    %scan = 0
+    Block
+      Loop
+        $f6_lt = CmpLt %scan %buf_len
+        $f6_nd = MaskNot $f6_lt
+        BrIf $f6_nd 1
+        $f6_b = RegionLoad u8x1 0 %scan
+        $f6_c = Cast $f6_b
+        $f6_is_nl = CmpEq $f6_c 10
+        If $f6_is_nl
+          %iters = Call 5(%line_start, %scan)
+          $f6_ok2 = CmpGt %iters 0
+          If $f6_ok2
+            _ = Call 0(%iters)
+            $f6_p0 = RegionLoad f64x1 2 0
+            $f6_p1 = RegionLoad f64x1 2 1
+            $f6_p2 = RegionLoad f64x1 2 2
+            %out_pos = Call 3($f6_p0, 16, 0)
+            $f6_sc2 = Cast u8x1 59
+            RegionStore u8x1 1 %out_pos $f6_sc2
+            %out_pos = Add %out_pos 1
+            %out_pos = Call 3($f6_p1, 7, %out_pos)
+            RegionStore u8x1 1 %out_pos $f6_sc2
+            %out_pos = Add %out_pos 1
+            %out_pos = Call 3($f6_p2, 16, %out_pos)
+            $f6_nl2 = Cast u8x1 10
+            RegionStore u8x1 1 %out_pos $f6_nl2
+            %out_pos = Add %out_pos 1
+            _ = Call 4(%out_pos)
+          End
+          %line_start = Add %scan 1
+        End
+        %scan = Add %scan 1
+        Br 0
+      End
+    End
+
+    # Compact remaining partial line to start of buffer
+    %rem = Sub %buf_len %line_start
+    $f6_has_shift = CmpGt %line_start 0
+    If $f6_has_shift
+      %i = 0
+      Block
+        Loop
+          $f6_lt2 = CmpLt %i %rem
+          $f6_nd2 = MaskNot $f6_lt2
+          BrIf $f6_nd2 1
+          $f6_src = Add %line_start %i
+          $f6_mv = RegionLoad u8x1 0 $f6_src
+          RegionStore u8x1 0 %i $f6_mv
+          %i = Add %i 1
+          Br 0
+        End
+      End
+    End
+    %buf_len = %rem
+    Br 0
+  End
+End
+$f6_ez = ConstI64 0
+_ = SysExit i64x1 a=$f6_ez b=0
+Return 0
+End 0
+output $entry
